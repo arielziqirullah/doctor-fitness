@@ -1,6 +1,16 @@
+# Build stage
+FROM node:18-alpine AS node-builder
+
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+# PHP stage
 FROM php:8.2-cli-alpine
 
-# Install Node.js for JavaScript/npm dependencies
+# Install Node.js for runtime (if needed)
 RUN apk add --no-cache nodejs npm
 
 # Create non-root user
@@ -23,21 +33,23 @@ RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local
 
 WORKDIR /var/www/html
 
-# Copy package files for better caching
-COPY --chown=appuser:appuser package*.json composer.json composer.lock ./
+# Copy composer files
+COPY --chown=appuser:appuser composer.json composer.lock ./
 
 USER appuser
 
-# Install dependencies
+# Install PHP dependencies
 RUN composer install --no-dev --optimize-autoloader --no-scripts
-RUN npm ci --only=production
 
 USER root
+
+# Copy application files
 COPY --chown=appuser:appuser . .
 
-# Build assets
+# Copy built assets from node-builder stage
+COPY --from=node-builder --chown=appuser:appuser /app/public/build ./public/build
+
 USER appuser
-RUN npm run build
 
 EXPOSE 8000
 CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000"]
